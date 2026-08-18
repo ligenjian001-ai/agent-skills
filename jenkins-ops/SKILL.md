@@ -106,6 +106,7 @@ print(result["queue_id"])
 ops.create_folder("my_folder")
 ops.create_pipeline("my_folder/build", script_path="/path/to/Jenkinsfile")
 ops.update_config("my_folder/build", script_path="/new/Jenkinsfile")
+ops.update_shell_command("sdk-release", "#!/bin/bash\nset -e\n...")
 ops.delete_job("my_folder/build")
 
 # Auto-provision project jobs

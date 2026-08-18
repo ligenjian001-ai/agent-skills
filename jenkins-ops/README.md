@@ -1,6 +1,6 @@
 # Jenkins Operations — 设计文档
 
-> **版本**: v1.1 | **日期**: 2026-03-06 | **作者**: lgj team
+> **版本**: v1.2 | **日期**: 2026-08-18 | **作者**: lgj team
 
 ---
 
@@ -91,6 +91,7 @@ AG 的 tmux 操作有固有限制（10s 超时、background 机制、context 压
 | 2026-03-04 | v0.2 | 新增 Library 模式、ensure_project_jobs、folder 管理 |
 | 2026-03-06 | v1.0 | SKILL.md 标准化、Anti-Patterns 补充 |
 | 2026-03-06 | **v1.1** | 补充长任务超时问题、Jenkins MCP 不可用背景、人机协同设计理念 |
+| 2026-08-18 | **v1.2** | 复用同一 HTTP session 获取 crumb 并触发构建，修复已认证请求因 session cookie 不一致返回 403；支持保留 freestyle 作业类型并更新 shell build step |
 
 ## 文件清单
 
