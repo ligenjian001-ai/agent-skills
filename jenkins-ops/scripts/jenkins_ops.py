@@ -97,6 +97,7 @@ class JenkinsOps:
         self.password = password or os.environ.get("JENKINS_PASS", DEFAULT_PASS)
         self._crumb: Optional[str] = None
         self._crumb_field: Optional[str] = None
+        self._session = None
         self._available: Optional[bool] = None
         self._last_health_ts: float = 0
 
@@ -107,17 +108,30 @@ class JenkinsOps:
     def _auth(self) -> Tuple[str, str]:
         return (self.user, self.password)
 
-    def _get(self, path: str, **kw):
+    def _http_session(self):
+        """Return one persistent HTTP session for auth, crumb, and POST calls.
+
+        Jenkins' default crumb issuer can bind a crumb to the session cookie
+        returned by ``crumbIssuer``.  Using independent ``requests.get`` and
+        ``requests.post`` calls therefore authenticates correctly but rejects
+        state-changing requests with HTTP 403.
+        """
         import requests
-        return requests.get(f"{self.url}{path}", auth=self._auth(), timeout=15, **kw)
+        if self._session is None:
+            self._session = requests.Session()
+        return self._session
+
+    def _get(self, path: str, **kw):
+        return self._http_session().get(
+            f"{self.url}{path}", auth=self._auth(), timeout=15, **kw,
+        )
 
     def _post(self, path: str, data=None, headers=None, **kw):
-        import requests
         hdrs = dict(headers or {})
         cf, cv = self._fetch_crumb()
         if cf:
             hdrs[cf] = cv
-        return requests.post(
+        return self._http_session().post(
             f"{self.url}{path}", auth=self._auth(),
             data=data, headers=hdrs, timeout=30, **kw,
         )
@@ -267,13 +281,12 @@ class JenkinsOps:
 
     def _stream_log(self, job: str, build_num: int, timeout: int = 600):
         """Stream console output to stdout."""
-        import requests
         encoded = _encode_job_path(job)
         offset = 0
         start = time.time()
         while time.time() - start < timeout:
             try:
-                r = requests.get(
+                r = self._http_session().get(
                     f"{self.url}/job/{encoded}/{build_num}/logText/progressiveText?start={offset}",
                     auth=self._auth(), timeout=10,
                 )
@@ -430,6 +443,37 @@ class JenkinsOps:
             logger.info("Updated config: %s", job_path)
             return True
         logger.error("Update config failed: HTTP %d", r.status_code)
+        return False
+
+    def update_shell_command(self, job_path: str, command: str) -> bool:
+        """Update the shell command of an existing freestyle job.
+
+        The current job type and every non-shell setting are preserved.  This
+        complements :meth:`update_config`, which updates Pipeline jobs.
+        """
+        if not command.strip():
+            raise JenkinsError("Shell command must not be empty")
+
+        encoded = _encode_job_path(job_path)
+        r = self._get(f"/job/{encoded}/config.xml")
+        r.raise_for_status()
+
+        import xml.etree.ElementTree as ET
+        root = ET.fromstring(r.content)
+        shell_command = root.find(".//hudson.tasks.Shell/command")
+        if shell_command is None:
+            raise JenkinsError(f"No freestyle shell build step found in {job_path}")
+        shell_command.text = command
+        new_xml = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+
+        r = self._post(
+            f"/job/{encoded}/config.xml",
+            data=new_xml, headers={"Content-Type": "application/xml"},
+        )
+        if r.status_code == 200:
+            logger.info("Updated freestyle shell command: %s", job_path)
+            return True
+        logger.error("Update shell command failed: HTTP %d", r.status_code)
         return False
 
     def delete_job(self, job_path: str) -> bool:
